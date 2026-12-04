@@ -21,6 +21,8 @@ export default function App() {
   const [skipped, setSkipped] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [gift, setGift] = useState(null);
   useEffect(() => {
     telegram?.ready();
     telegram?.expand();
@@ -38,8 +40,77 @@ export default function App() {
       const result = await api(action, fields);
       setData(result);
       if (action === 'save' || action === 'delete') { setEditing(false); setSkipped([]); }
-      if (action === 'star' && result.matches.some(({ id }) => id === fields.target)) setTab('matches');
     } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendStar(target) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (!telegram.openInvoice) throw new Error('Обнови Telegram, чтобы оплатить звезду.');
+      const { invoice } = await api('invoice', { target });
+      const status = await new Promise((resolve) => telegram.openInvoice(invoice, resolve));
+      if (status === 'failed') throw new Error('Telegram не подтвердил оплату.');
+      if (status === 'cancelled') return;
+      if (status === 'paid' || status === 'pending') {
+        setNotice('Проверяем оплату в Telegram…');
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const result = await api('load');
+          setData(result);
+          if (result.matches.some(({ id }) => id === target)) {
+            setTab('matches');
+            setNotice('У вас мэтч!');
+            return;
+          }
+          if (result.sent.includes(target)) {
+            setNotice('Звезда отправлена.');
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
+        setNotice('Оплата обрабатывается. Обнови раздел чуть позже. Если звезда не появится, отправь боту /paysupport.');
+      }
+    } catch (err) {
+      setError(err.message);
+      setNotice('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function prepareGift(target) {
+    setBusy(true);
+    setError('');
+    try {
+      const { gift: offer } = await api('giftQuote');
+      setGift({ ...offer, target });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendGift() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (!telegram.openInvoice) throw new Error('Обнови Telegram, чтобы оплатить подарок.');
+      const { invoice } = await api('giftInvoice', { target: gift.target, gift: gift.id, price: gift.price });
+      const status = await new Promise((resolve) => telegram.openInvoice(invoice, resolve));
+      if (status === 'failed') throw new Error('Telegram не подтвердил оплату.');
+      if (status === 'paid' || status === 'pending') {
+        setGift(null);
+        setNotice('Результат отправки подарка придёт в чат с ботом.');
+      }
+    } catch (err) {
+      setGift(null);
       setError(err.message);
     } finally {
       setBusy(false);
@@ -51,6 +122,13 @@ export default function App() {
   return <main className="shell">
     <header className="brand"><span>dam<span className="dot">.</span>dam</span><small>18+</small></header>
     {error && <p role="alert" className="error">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {gift && <section className="panel" aria-label="Анонимный подарок">
+      <h2>{gift.emoji} Анонимный Telegram-подарок</h2>
+      <p>Получатель увидит подарок от Dam Dam. Подарок не ставит звезду и не открывает контакт.</p>
+      <button className="primary" disabled={busy} onClick={sendGift}>Оплатить · {gift.price} ⭐</button>
+      <button disabled={busy} onClick={() => setGift(null)}>Отмена</button>
+    </section>}
     {!telegram?.initData ? <section className="panel"><h1>Знакомства начинаются со звезды</h1>
       <a className="primary" href="https://t.me/damdam_appbot">Открыть в Telegram</a>
     </section> : !data ? <section className="panel">
@@ -81,20 +159,30 @@ export default function App() {
     </section> : <>
       <nav aria-label="Разделы">
         <button aria-pressed={tab === 'people'} onClick={() => { setTab('people'); if (!busy) run('load'); }}>Диванчик</button>
+        <button aria-pressed={tab === 'incoming'} disabled={busy} onClick={() => { setTab('incoming'); run('load'); }}>Входящие · {data.incoming?.length || 0}</button>
         <button aria-pressed={tab === 'matches'} onClick={() => { setTab('matches'); if (!busy) run('load'); }}>Мэтчи · {data.matches.length}</button>
       </nav>
       <section className="panel">
         {tab === 'matches' && <img className="editorial-art match-art" src="/matches.webp" alt="" width="600" height="450" />}
-        <h1>{tab === 'people' ? data.profile.city : 'Взаимные звёзды'}</h1>
+        <h1>{tab === 'people' ? data.profile.city : tab === 'incoming' ? 'Входящие звёзды' : 'Взаимные звёзды'}</h1>
         {!data.canPublish && <p>Добавь имя пользователя в Telegram и открой Dam Dam заново.</p>}
         {tab === 'people' ? (person ? <article className="dating-card" key={person.id}>
           <Avatar profile={person} />
           <div className="card-copy"><h2>{person.name}</h2><p>{person.city}</p>{person.bio && <p>{person.bio}</p>}</div>
           <div className="card-actions">
             <button type="button" disabled={busy} onClick={() => setSkipped([...skipped, person.id])}>Пропустить</button>
-            <button type="button" className="primary" disabled={busy} onClick={() => run('star', { target: person.id })}>★ Поставить звезду</button>
+            <button type="button" className="primary" disabled={busy} onClick={() => sendStar(person.id)}>Поставить звезду · 1 ⭐</button>
+            <button type="button" disabled={busy || Boolean(gift)} onClick={() => prepareGift(person.id)}>🎁 Анонимный подарок</button>
           </div>
         </article> : skipped.length ? <button onClick={() => setSkipped([])}>Посмотреть анкеты снова</button> : <p>Пока нет новых анкет в этом городе.</p>) :
+          tab === 'incoming' ? (data.incoming?.length ? data.incoming.map((sender) => <article className="dating-card" key={sender.id}>
+            <Avatar profile={sender} />
+            <div className="card-copy"><h2>{sender.name}</h2><p>{sender.city}</p>{sender.bio && <p>{sender.bio}</p>}</div>
+            {Boolean(sender.can_reply) && <div className="card-actions">
+              <button className="primary" disabled={busy} onClick={() => sendStar(sender.id)}>Ответить звездой · 1 ⭐</button>
+              <button type="button" disabled={busy || Boolean(gift)} onClick={() => prepareGift(sender.id)}>🎁 Анонимный подарок</button>
+            </div>}
+          </article>) : <p>Пока никто не отправил тебе звезду.</p>) :
           (data.matches.length ? data.matches.map((person) => <article key={person.id}>
             <h2>{person.name}</h2><a className="primary" href={'https://t.me/' + person.username}>Написать @{person.username}</a>
           </article>) : <p>Здесь появятся люди, с которыми у тебя взаимная звезда.</p>)}
