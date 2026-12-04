@@ -56,10 +56,16 @@ export default function App() {
     </section> : !data ? <section className="panel">
       {error ? <button disabled={busy} onClick={() => run('load')}>Повторить</button> : <p role="status">Загружаем Dam Dam…</p>}
     </section> : !data.profile && !adult ? <section className="panel">
-      <h1>Знакомства начинаются со звезды</h1>
+      <div className="welcome-art">
+        <img src="/welcome.webp" alt="" width="1199" height="630" />
+        <span className="star-sticker star-sticker-left" aria-hidden="true" />
+        <span className="star-sticker star-sticker-right" aria-hidden="true" />
+      </div>
+      <h1>Тебе уже есть 18?</h1>
       <p>Если звезда взаимная, вы увидите Telegram друг друга.</p>
       <button className="primary" onClick={() => setAdult(true)}>Мне есть 18 лет</button>
     </section> : !data.profile || editing ? <section className="panel">
+      <img className="editorial-art profile-art" src="/profile.webp" alt="" width="736" height="736" />
       <h1>Твоя анкета</h1>
       {!data.canPublish && <p>Добавь имя пользователя в настройках Telegram, затем открой Dam Dam заново.</p>}
       <form onSubmit={(event) => {
@@ -78,6 +84,7 @@ export default function App() {
         <button aria-pressed={tab === 'matches'} onClick={() => { setTab('matches'); if (!busy) run('load'); }}>Мэтчи · {data.matches.length}</button>
       </nav>
       <section className="panel">
+        {tab === 'matches' && <img className="editorial-art match-art" src="/matches.webp" alt="" width="600" height="450" />}
         <h1>{tab === 'people' ? data.profile.city : 'Взаимные звёзды'}</h1>
         {!data.canPublish && <p>Добавь имя пользователя в Telegram и открой Dam Dam заново.</p>}
         {tab === 'people' ? (person ? <article className="dating-card" key={person.id}>
