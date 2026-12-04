@@ -217,7 +217,7 @@ export class DamDam {
       return json({ error: 'Неизвестное действие.' }, 400);
     }
     const me = find(id);
-    if (!me) return json({ profile: null, identity, canPublish: Boolean(username), people: [], matches: [], incoming: [], sent: [] });
+    if (!me) return json({ profile: null, identity, canPublish: Boolean(username), people: [], matches: [], incoming: [], sent: [], outgoing: [] });
     if (me.username !== username || me.photo !== photo || me.name !== name) {
       this.sql.exec('UPDATE profiles SET username = ?, photo = ?, name = ? WHERE id = ?', username, photo, name, id);
     }
@@ -235,6 +235,10 @@ export class DamDam {
       me.city_key, id, opposite, id
     ).toArray() : [];
     const sent = this.sql.exec('SELECT recipient FROM stars WHERE sender = ?', id).toArray().map(({ recipient }) => recipient);
-    return json({ identity, profile: { name, city: me.city, bio: me.bio, gender: me.gender }, canPublish: Boolean(username), people, matches, incoming, sent });
+    const outgoing = username && opposite ? this.sql.exec(
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, (p.city_key = ?) AS can_gift FROM stars s JOIN profiles p ON p.id = s.recipient WHERE s.sender = ? AND p.gender = ? AND p.username != '' ORDER BY p.name, p.id",
+      me.city_key, id, opposite
+    ).toArray() : [];
+    return json({ identity, profile: { name, city: me.city, bio: me.bio, gender: me.gender }, canPublish: Boolean(username), people, matches, incoming, sent, outgoing });
   }
 }

@@ -117,6 +117,13 @@ export default function App() {
     }
   }
 
+  const outgoing = data?.outgoing || [];
+  const sectionTitle = {
+    people: data?.profile?.city,
+    incoming: 'Входящие звёзды',
+    outgoing: 'Отправленные звёзды',
+    matches: 'Взаимные звёзды',
+  }[tab];
   const person = data?.people.find((entry) => !entry.starred && !skipped.includes(entry.id));
 
   return <main className="shell">
@@ -168,11 +175,12 @@ export default function App() {
       <nav aria-label="Разделы">
         <button aria-pressed={tab === 'people'} onClick={() => { setTab('people'); if (!busy) run('load'); }}>Диванчик</button>
         <button aria-pressed={tab === 'incoming'} disabled={busy} onClick={() => { setTab('incoming'); run('load'); }}>Входящие · {data.incoming?.length || 0}</button>
+        <button aria-pressed={tab === 'outgoing'} disabled={busy} onClick={() => { setTab('outgoing'); run('load'); }}>Отправленные · {outgoing.length}</button>
         <button aria-pressed={tab === 'matches'} onClick={() => { setTab('matches'); if (!busy) run('load'); }}>Мэтчи · {data.matches.length}</button>
       </nav>
       <section className="panel">
         {tab === 'matches' && <img className="editorial-art match-art" src="/matches.webp" alt="" width="600" height="450" />}
-        <h1>{tab === 'people' ? data.profile.city : tab === 'incoming' ? 'Входящие звёзды' : 'Взаимные звёзды'}</h1>
+        <h1>{sectionTitle}</h1>
         {!data.canPublish && <p>Добавь имя пользователя в Telegram и открой Dam Dam заново.</p>}
         {tab === 'people' ? (person ? <article className="dating-card" key={person.id}>
           <Avatar profile={person} />
@@ -191,6 +199,15 @@ export default function App() {
               <button type="button" disabled={busy || Boolean(gift)} onClick={() => prepareGift(sender.id)}>🎁 Анонимный подарок</button>
             </div>}
           </article>) : <p>Пока никто не отправил тебе звезду.</p>) :
+          tab === 'outgoing' ? (outgoing.length ? outgoing.map((recipient) => <article className="dating-card" key={recipient.id}>
+            <Avatar profile={recipient} />
+            <div className="card-copy"><h2>{recipient.name}</h2><p>{recipient.city}</p>{recipient.bio && <p>{recipient.bio}</p>}</div>
+            <div className="card-actions">
+              {recipient.can_gift
+                ? <button className="primary" type="button" disabled={busy || Boolean(gift)} onClick={() => prepareGift(recipient.id)}>🎁 Анонимный подарок</button>
+                : <p>Подарок доступен, пока вы в одном городе.</p>}
+            </div>
+          </article>) : <p>Здесь появятся анкеты, которым ты отправил звезду.</p>) :
           (data.matches.length ? data.matches.map((person) => <article key={person.id}>
             <h2>{person.name}</h2><a className="primary" href={'https://t.me/' + person.username}>Написать @{person.username}</a>
           </article>) : <p>Здесь появятся люди, с которыми у тебя взаимная звезда.</p>)}
