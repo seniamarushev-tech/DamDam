@@ -14,7 +14,7 @@ button:disabled { opacity: .6; cursor: default; }
 nav, footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
 form, label { display: grid; gap: 8px; }
 form { gap: 15px; }
-input, textarea { min-width: 0; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #76584b; background: #171310; color: inherit; font: inherit; }
+input, textarea, select { min-width: 0; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #76584b; background: #171310; color: inherit; font: inherit; }
 article { border-top: 1px solid #55413b; padding: 16px 0; overflow-wrap: anywhere; }
 article a { margin-top: 10px; }
 .error { color: #ff9a85; }
@@ -27,7 +27,7 @@ body { background: #fff7f4; color: #281c24; }
 p { color: #63515a; }
 button, .primary { border-color: #e8cdd5; }
 .primary, button[aria-pressed="true"] { color: white; border-color: #b62458; background: #b62458; }
-input, textarea { background: #fff7f4; border-color: #e8cdd5; }
+input, textarea, select { background: #fff7f4; border-color: #e8cdd5; }
 .identity { display: flex; align-items: center; gap: 12px; }
 .avatar { display: grid; place-items: center; background: linear-gradient(140deg, #f8b3ab, #a84873); color: #fff; overflow: hidden; }
 .avatar img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }

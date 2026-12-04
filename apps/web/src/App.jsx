@@ -142,18 +142,26 @@ export default function App() {
       <h1>Тебе уже есть 18?</h1>
       <p>Если звезда взаимная, вы увидите Telegram друг друга.</p>
       <button className="primary" onClick={() => setAdult(true)}>Мне есть 18 лет</button>
-    </section> : !data.profile || editing ? <section className="panel">
+    </section> : !data.profile?.gender || editing ? <section className="panel">
       <img className="editorial-art profile-art" src="/profile.webp" alt="" width="736" height="736" />
       <h1>Твоя анкета</h1>
+      {data.profile && !data.profile.gender && <p>Укажи пол, чтобы открыть анкеты для знакомств.</p>}
       {!data.canPublish && <p>Добавь имя пользователя в настройках Telegram, затем открой Dam Dam заново.</p>}
       <form onSubmit={(event) => {
         event.preventDefault();
         run('save', { ...Object.fromEntries(new FormData(event.currentTarget)), adult: adult || Boolean(data.profile) });
       }}>
         <div className="identity"><Avatar key={data.identity.photo} profile={data.identity} /><strong>{data.identity.name}</strong></div>
+        <label>Пол
+          <select name="gender" required defaultValue={data.profile?.gender || ''}>
+            <option value="" disabled>Выбрать</option>
+            <option value="man">Мужчина</option>
+            <option value="woman">Женщина</option>
+          </select>
+        </label>
         <label>Город<input name="city" required minLength={2} maxLength={60} placeholder="Москва" defaultValue={data.profile?.city} /></label>
         <label>О себе<textarea name="bio" maxLength={200} defaultValue={data.profile?.bio} /></label>
-        <button className="primary" disabled={busy || !data.canPublish}>{editing ? 'Сохранить анкету' : 'Создать анкету'}</button>
+        <button className="primary" disabled={busy || !data.canPublish}>{data.profile ? 'Сохранить анкету' : 'Создать анкету'}</button>
         {editing && <button type="button" disabled={busy} onClick={() => setEditing(false)}>Отмена</button>}
       </form>
     </section> : <>

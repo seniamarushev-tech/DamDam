@@ -102,9 +102,13 @@ export class DamDam {
   constructor(state) {
     this.storage = state.storage;
     this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT, photo TEXT)');
-    if (!this.sql.exec('PRAGMA table_info(profiles)').toArray().some(({ name }) => name === 'photo')) {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT, photo TEXT, gender TEXT)');
+    const profileColumns = this.sql.exec('PRAGMA table_info(profiles)').toArray().map(({ name }) => name);
+    if (!profileColumns.includes('photo')) {
       this.sql.exec('ALTER TABLE profiles ADD COLUMN photo TEXT');
+    }
+    if (!profileColumns.includes('gender')) {
+      this.sql.exec('ALTER TABLE profiles ADD COLUMN gender TEXT');
     }
     this.sql.exec('CREATE TABLE IF NOT EXISTS stars (sender TEXT, recipient TEXT, PRIMARY KEY (sender, recipient))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS star_orders (payload TEXT PRIMARY KEY, sender TEXT, recipient TEXT, created INTEGER, checkout TEXT, charge TEXT UNIQUE, gift TEXT, amount INTEGER NOT NULL DEFAULT 1, delivery TEXT)');
@@ -119,7 +123,7 @@ export class DamDam {
 
   eligible(sender, recipient, isGift = false) {
     return Boolean(this.sql.exec(
-      "SELECT 1 FROM profiles a JOIN profiles b ON a.city_key = b.city_key WHERE a.id = ? AND b.id = ? AND a.id != b.id AND a.username != '' AND b.username != '' AND (? OR NOT EXISTS (SELECT 1 FROM stars WHERE sender = a.id AND recipient = b.id))",
+      "SELECT 1 FROM profiles a JOIN profiles b ON a.city_key = b.city_key WHERE a.id = ? AND b.id = ? AND ((a.gender = 'man' AND b.gender = 'woman') OR (a.gender = 'woman' AND b.gender = 'man')) AND a.username != '' AND b.username != '' AND (? OR NOT EXISTS (SELECT 1 FROM stars WHERE sender = a.id AND recipient = b.id))",
       sender, recipient, Number(isGift)
     ).toArray()[0]);
   }
@@ -182,13 +186,15 @@ export class DamDam {
     const find = (key) => this.sql.exec('SELECT * FROM profiles WHERE id = ?', key).toArray()[0];
     if (action === 'save') {
       const city = typeof data.city === 'string' ? data.city.trim().replace(/\s+/g, ' ') : '';
+      const gender = data.gender;
+      if (gender !== 'man' && gender !== 'woman') return json({ error: 'Выбери пол в анкете.' }, 400);
       const bio = typeof data.bio === 'string' ? data.bio.trim() : '';
       if (!data.adult || !username || !name || name.length > 40 || city.length < 2 || city.length > 60 || bio.length > 200) {
         return json({ error: 'Проверь имя, город и подтверждение 18+. Для анкеты нужен Telegram-юзернейм.' }, 400);
       }
       this.sql.exec(
-        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio, photo) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        id, name, username, city, city.toLocaleLowerCase('ru'), bio, photo
+        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio, photo, gender) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id, name, username, city, city.toLocaleLowerCase('ru'), bio, photo, gender
       );
     } else if (action === 'invoice' || action === 'giftInvoice') {
       const gift = action === 'giftInvoice' ? data.gift : null;
@@ -215,19 +221,20 @@ export class DamDam {
     if (me.username !== username || me.photo !== photo || me.name !== name) {
       this.sql.exec('UPDATE profiles SET username = ?, photo = ?, name = ? WHERE id = ?', username, photo, name, id);
     }
-    const people = username ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, p.photo, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
-      id, me.city_key, id
+    const opposite = me.gender === 'man' ? 'woman' : me.gender === 'woman' ? 'man' : null;
+    const people = username && opposite ? this.sql.exec(
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.gender = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
+      id, me.city_key, opposite, id
     ).toArray() : [];
-    const matches = username ? this.sql.exec(
-      "SELECT p.id, p.name, p.username FROM profiles p JOIN stars outgoing ON outgoing.recipient = p.id AND outgoing.sender = ? JOIN stars incoming ON incoming.sender = p.id AND incoming.recipient = ? WHERE p.username != '' ORDER BY p.name",
-      id, id
+    const matches = username && opposite ? this.sql.exec(
+      "SELECT p.id, p.name, p.username FROM profiles p JOIN stars outgoing ON outgoing.recipient = p.id AND outgoing.sender = ? JOIN stars incoming ON incoming.sender = p.id AND incoming.recipient = ? WHERE p.gender = ? AND p.username != '' ORDER BY p.name",
+      id, id, opposite
     ).toArray() : [];
-    const incoming = username ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, p.photo, (p.city_key = ?) AS can_reply FROM stars s JOIN profiles p ON p.id = s.sender WHERE s.recipient = ? AND p.username != '' AND NOT EXISTS (SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) ORDER BY p.name",
-      me.city_key, id, id
+    const incoming = username && opposite ? this.sql.exec(
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, (p.city_key = ?) AS can_reply FROM stars s JOIN profiles p ON p.id = s.sender WHERE s.recipient = ? AND p.gender = ? AND p.username != '' AND NOT EXISTS (SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) ORDER BY p.name",
+      me.city_key, id, opposite, id
     ).toArray() : [];
     const sent = this.sql.exec('SELECT recipient FROM stars WHERE sender = ?', id).toArray().map(({ recipient }) => recipient);
-    return json({ identity, profile: { name, city: me.city, bio: me.bio }, canPublish: Boolean(username), people, matches, incoming, sent });
+    return json({ identity, profile: { name, city: me.city, bio: me.bio, gender: me.gender }, canPublish: Boolean(username), people, matches, incoming, sent });
   }
 }
