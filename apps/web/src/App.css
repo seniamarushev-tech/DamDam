@@ -1,49 +1,20 @@
-.app {
-  width: 100vw;
-  height: var(--tg-viewport-stable-height, 100vh);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.card{
-  width: 100%;
-  max-width: 520px;
-  border-radius: 20px;
-  padding: 18px;
-  background: rgba(255,255,255,0.06);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,0.08);
-}
-
-.title{
-  font-size: 28px;
-  font-weight: 800;
-  margin-bottom: 6px;
-}
-
-.muted{
-  opacity: 0.7;
-  margin-bottom: 16px;
-}
-
-.block{
-  margin-top: 10px;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(0,0,0,0.25);
-  border: 1px solid rgba(255,255,255,0.06);
-}
-
-.label{
-  opacity: 0.7;
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-
-.mono{
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 13px;
-  line-height: 1.35;
-}
+body { margin: 0; background: #171310; color: #fff3e3; font: 16px system-ui, sans-serif; }
+* { box-sizing: border-box; }
+.shell { width: min(100%, 560px); margin: auto; padding: 28px 20px max(28px, env(safe-area-inset-bottom)); }
+.brand { display: flex; justify-content: space-between; align-items: flex-start; font-size: clamp(56px, 13vw, 92px); font-weight: 1000; line-height: .72; letter-spacing: -.09em; margin: 18px 0 34px; }
+.brand small { font-size: 15px; letter-spacing: 0; line-height: 1; border: 1px solid; border-radius: 100%; padding: 10px 8px; }
+.dot { color: #ff7657; }
+.panel { padding: 22px; background: #261e1b; border: 1px solid #55413b; border-radius: 24px; }
+h1 { margin: 0 0 12px; font-size: clamp(25px, 7vw, 38px); line-height: 1.1; overflow-wrap: anywhere; }
+h2 { margin: 0; font-size: 23px; }
+p { line-height: 1.5; color: #dec8bb; overflow-wrap: anywhere; }
+button, .primary { display: inline-block; padding: 12px 15px; border: 1px solid #76584b; border-radius: 12px; background: transparent; color: inherit; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
+.primary, button[aria-pressed="true"] { background: #ff7657; color: #24120f; border-color: #ff7657; }
+button:disabled { opacity: .6; cursor: default; }
+nav, footer { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+form, label { display: grid; gap: 8px; }
+form { gap: 15px; }
+input, textarea { min-width: 0; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #76584b; background: #171310; color: inherit; font: inherit; }
+article { border-top: 1px solid #55413b; padding: 16px 0; overflow-wrap: anywhere; }
+article a { margin-top: 10px; }
+.error { color: #ff9a85; }

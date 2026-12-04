@@ -1,41 +1,30 @@
-require("dotenv").config();
-const { Telegraf, Markup } = require("telegraf");
+const path = require('node:path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env'), quiet: true });
+const { Telegraf, Markup } = require('telegraf');
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
-if (!BOT_TOKEN) {
-  console.log("❌ BOT_TOKEN не найден. Проверь apps/bot/.env");
-  process.exit(1);
+const token = process.env.BOT_TOKEN;
+const configuredUrl = process.env.MINI_APP_URL || process.env.MINIAPP_URL;
+let url;
+try { url = new URL(configuredUrl); } catch { /* Report the configuration error below. */ }
+if (!token || url?.protocol !== 'https:' || url.hostname === 'example.com') {
+  throw new Error('Для запуска нужны BOT_TOKEN и HTTPS-адрес MINI_APP_URL (или MINIAPP_URL).');
 }
 
-const bot = new Telegraf(BOT_TOKEN);
-
-const MINI_APP_URL = process.env.MINI_APP_URL || "https://example.com";
-
-// ЛОГИ — чтобы видеть, что Telegram реально присылает апдейты
-bot.use(async (ctx, next) => {
-  try {
-    const from = ctx.from?.username || ctx.from?.id;
-    console.log("📩 update:", ctx.updateType, "from:", from);
-    await next();
-  } catch (e) {
-    console.error("❌ middleware error:", e);
-  }
-});
-
-bot.start(async (ctx) => {
-  await ctx.reply(
-    "damdam — место для знакомств.\nзвезды решают.\n18+",
-    Markup.inlineKeyboard([
-      Markup.button.webApp("открыть damdam", MINI_APP_URL),
-    ])
+const bot = new Telegraf(token);
+function open(ctx) {
+  if (ctx.chat?.type !== 'private') return;
+  return ctx.reply(
+    'Dam Dam — знакомства 18+. Поставь звезду. Если она взаимная, вы увидите контакты друг друга.',
+    Markup.inlineKeyboard([Markup.button.webApp('Открыть Dam Dam', url.href)])
   );
+}
+bot.start(open);
+bot.command('app', open);
+bot.command('ping', (ctx) => ctx.reply('pong'));
+bot.catch((error, ctx) => console.error('Ошибка обработки', ctx.updateType, error.name));
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => bot.stop(signal));
+bot.launch().catch((error) => {
+  console.error('Не удалось запустить бота:', error.name);
+  process.exitCode = 1;
 });
-
-bot.command("ping", (ctx) => ctx.reply("pong"));
-
-// Глобальный хэндлер ошибок Telegraf
-bot.catch((err, ctx) => {
-  console.error("❌ telegraf error for update", ctx.updateType, err);
-});
-
-bot.launch().then(() => console.log("✅ bot running"));
