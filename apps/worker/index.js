@@ -79,7 +79,31 @@ export default {
       method: 'POST',
       body: JSON.stringify({ user, data }),
     });
-    if (!['invoice', 'giftInvoice'].includes(data?.action) || !result.ok) return result;
+    if (!result.ok) return result;
+    if (data?.action === 'profilePhoto') {
+      const { target, index } = await result.json();
+      try {
+        const list = await telegramCall(env.BOT_TOKEN, 'getUserProfilePhotos', { user_id: Number(target), offset: index, limit: 1 });
+        if (!list.ok) return json({}, 502);
+        const sizes = list.result?.photos?.[0];
+        const image = sizes?.at(-1);
+        if (!image?.file_id) return json({}, 404);
+        const file = await telegramCall(env.BOT_TOKEN, 'getFile', { file_id: image.file_id });
+        const path = file.result?.file_path;
+        if (!file.ok || typeof path !== 'string' || !/^photos\/[\w.-]+$/.test(path)) return json({}, 502);
+        const photo = await fetch('https://api.telegram.org/file/bot' + env.BOT_TOKEN + '/' + path, { signal: AbortSignal.timeout(7000) });
+        if (!photo.ok) return json({}, 502);
+        return new Response(photo.body, { headers: {
+          'Content-Type': 'image/jpeg',
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Profile-Photo-Count': String(list.result.total_count),
+        } });
+      } catch {
+        return json({}, 502);
+      }
+    }
+    if (!['invoice', 'giftInvoice'].includes(data?.action)) return result;
     const { payload, amount } = await result.json();
     const isGift = data.action === 'giftInvoice';
     try {
@@ -102,10 +126,13 @@ export class DamDam {
   constructor(state) {
     this.storage = state.storage;
     this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT, photo TEXT, gender TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT, photo TEXT, gender TEXT, gallery INTEGER NOT NULL DEFAULT 0)');
     const profileColumns = this.sql.exec('PRAGMA table_info(profiles)').toArray().map(({ name }) => name);
     if (!profileColumns.includes('photo')) {
       this.sql.exec('ALTER TABLE profiles ADD COLUMN photo TEXT');
+    }
+    if (!profileColumns.includes('gallery')) {
+      this.sql.exec('ALTER TABLE profiles ADD COLUMN gallery INTEGER NOT NULL DEFAULT 0');
     }
     if (!profileColumns.includes('gender')) {
       this.sql.exec('ALTER TABLE profiles ADD COLUMN gender TEXT');
@@ -184,6 +211,15 @@ export class DamDam {
     const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim().slice(0, 40);
     const identity = { name, photo };
     const find = (key) => this.sql.exec('SELECT * FROM profiles WHERE id = ?', key).toArray()[0];
+    if (action === 'profilePhoto') {
+      const target = typeof data.target === 'string' ? find(data.target) : null;
+      const index = data.index;
+      if (!target?.gallery || !Number.isSafeInteger(index) || index < 0 ||
+          (target.id !== id && (!username || !this.eligible(id, target.id, true)))) {
+        return json({}, 404);
+      }
+      return json({ target: target.id, index });
+    }
     if (action === 'save') {
       const city = typeof data.city === 'string' ? data.city.trim().replace(/\s+/g, ' ') : '';
       const gender = data.gender;
@@ -193,8 +229,8 @@ export class DamDam {
         return json({ error: 'Проверь имя, город и подтверждение 18+. Для анкеты нужен Telegram-юзернейм.' }, 400);
       }
       this.sql.exec(
-        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio, photo, gender) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        id, name, username, city, city.toLocaleLowerCase('ru'), bio, photo, gender
+        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio, photo, gender, gallery) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, name, username, city, city.toLocaleLowerCase('ru'), bio, photo, gender, Number(data.gallery === 'on')
       );
     } else if (action === 'invoice' || action === 'giftInvoice') {
       const gift = action === 'giftInvoice' ? data.gift : null;
@@ -223,7 +259,7 @@ export class DamDam {
     }
     const opposite = me.gender === 'man' ? 'woman' : me.gender === 'woman' ? 'man' : null;
     const people = username && opposite ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, p.photo, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.gender = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, p.gallery, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.gender = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
       id, me.city_key, opposite, id
     ).toArray() : [];
     const matches = username && opposite ? this.sql.exec(
@@ -231,14 +267,14 @@ export class DamDam {
       id, id, opposite
     ).toArray() : [];
     const incoming = username && opposite ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, p.photo, (p.city_key = ?) AS can_reply FROM stars s JOIN profiles p ON p.id = s.sender WHERE s.recipient = ? AND p.gender = ? AND p.username != '' AND NOT EXISTS (SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) ORDER BY p.name",
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, p.gallery, (p.city_key = ?) AS can_reply FROM stars s JOIN profiles p ON p.id = s.sender WHERE s.recipient = ? AND p.gender = ? AND p.username != '' AND NOT EXISTS (SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) ORDER BY p.name",
       me.city_key, id, opposite, id
     ).toArray() : [];
     const sent = this.sql.exec('SELECT recipient FROM stars WHERE sender = ?', id).toArray().map(({ recipient }) => recipient);
     const outgoing = username && opposite ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, p.photo, (p.city_key = ?) AS can_gift FROM stars s JOIN profiles p ON p.id = s.recipient WHERE s.sender = ? AND p.gender = ? AND p.username != '' ORDER BY p.name, p.id",
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, p.gallery, (p.city_key = ?) AS can_gift FROM stars s JOIN profiles p ON p.id = s.recipient WHERE s.sender = ? AND p.gender = ? AND p.username != '' ORDER BY p.name, p.id",
       me.city_key, id, opposite
     ).toArray() : [];
-    return json({ identity, profile: { name, city: me.city, bio: me.bio, gender: me.gender }, canPublish: Boolean(username), people, matches, incoming, sent, outgoing });
+    return json({ identity, profile: { name, city: me.city, bio: me.bio, gender: me.gender, gallery: Boolean(me.gallery) }, canPublish: Boolean(username), people, matches, incoming, sent, outgoing });
   }
 }

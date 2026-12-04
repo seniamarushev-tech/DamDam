@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './App.css';
 
 const telegram = window.Telegram?.WebApp;
@@ -167,6 +167,7 @@ export default function App() {
           </select>
         </label>
         <label>Город<input name="city" required minLength={2} maxLength={60} placeholder="Москва" defaultValue={data.profile?.city} /></label>
+        <label className="gallery-consent"><input type="checkbox" name="gallery" defaultChecked={data.profile?.gallery ?? true} /> Показывать в анкете все фото профиля, доступные Dam Dam в Telegram</label>
         <label>О себе<textarea name="bio" maxLength={200} defaultValue={data.profile?.bio} /></label>
         <button className="primary" disabled={busy || !data.canPublish}>{data.profile ? 'Сохранить анкету' : 'Создать анкету'}</button>
         {editing && <button type="button" disabled={busy} onClick={() => setEditing(false)}>Отмена</button>}
@@ -183,7 +184,7 @@ export default function App() {
         <h1>{sectionTitle}</h1>
         {!data.canPublish && <p>Добавь имя пользователя в Telegram и открой Dam Dam заново.</p>}
         {tab === 'people' ? (person ? <article className="dating-card" key={person.id}>
-          <Avatar profile={person} />
+          <PhotoGallery key={person.id} profile={person} />
           <div className="card-copy"><h2>{person.name}</h2><p>{person.city}</p>{person.bio && <p>{person.bio}</p>}</div>
           <div className="card-actions">
             <button type="button" disabled={busy} onClick={() => setSkipped([...skipped, person.id])}>Пропустить</button>
@@ -192,7 +193,7 @@ export default function App() {
           </div>
         </article> : skipped.length ? <button onClick={() => setSkipped([])}>Посмотреть анкеты снова</button> : <p>Пока нет новых анкет в этом городе.</p>) :
           tab === 'incoming' ? (data.incoming?.length ? data.incoming.map((sender) => <article className="dating-card" key={sender.id}>
-            <Avatar profile={sender} />
+            <PhotoGallery key={sender.id} profile={sender} />
             <div className="card-copy"><h2>{sender.name}</h2><p>{sender.city}</p>{sender.bio && <p>{sender.bio}</p>}</div>
             {Boolean(sender.can_reply) && <div className="card-actions">
               <button className="primary" disabled={busy} onClick={() => sendStar(sender.id)}>Ответить звездой · 1 ⭐</button>
@@ -200,7 +201,7 @@ export default function App() {
             </div>}
           </article>) : <p>Пока никто не отправил тебе звезду.</p>) :
           tab === 'outgoing' ? (outgoing.length ? outgoing.map((recipient) => <article className="dating-card" key={recipient.id}>
-            <Avatar profile={recipient} />
+            <PhotoGallery key={recipient.id} profile={recipient} />
             <div className="card-copy"><h2>{recipient.name}</h2><p>{recipient.city}</p>{recipient.bio && <p>{recipient.bio}</p>}</div>
             <div className="card-actions">
               {recipient.can_gift
@@ -227,5 +228,56 @@ function Avatar({ profile }) {
   return <div className="avatar">
     {profile.photo && !failed ? <img src={profile.photo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       : <span aria-hidden="true">{profile.name?.trim().charAt(0).toUpperCase() || '★'}</span>}
+  </div>;
+}
+
+function PhotoGallery({ profile }) {
+  const [index, setIndex] = useState(0);
+  const [photo, setPhoto] = useState(null);
+  const [total, setTotal] = useState(0);
+  const touchStart = useRef(null);
+  useEffect(() => {
+    if (!profile.gallery) return;
+    const controller = new AbortController();
+    let objectUrl;
+    fetch('/api/damdam', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': telegram.initData },
+      body: JSON.stringify({ action: 'profilePhoto', target: profile.id, index }),
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setTotal(Number(response.headers.get('X-Profile-Photo-Count')) || 1);
+      setPhoto({ url: objectUrl, index });
+    }).catch(() => { /* Keep the Telegram avatar as a fallback. */ });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [index, profile.id, profile.gallery]);
+
+  const move = (offset) => setIndex((current) => Math.max(0, Math.min(total - 1, current + offset)));
+  return <div className="photo-gallery"
+    onTouchStart={(event) => {
+      const { clientX, clientY } = event.touches[0];
+      touchStart.current = { clientX, clientY };
+    }}
+    onTouchEnd={(event) => {
+      if (total < 2 || !touchStart.current) return;
+      const { clientX, clientY } = event.changedTouches[0];
+      const dx = clientX - touchStart.current.clientX;
+      const dy = clientY - touchStart.current.clientY;
+      touchStart.current = null;
+      if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 1 : -1);
+    }}>
+    <Avatar profile={photo?.index === index && profile.gallery ? { ...profile, photo: photo.url } : profile} key={photo?.index === index && profile.gallery ? photo.url : profile.photo} />
+    {profile.gallery && total > 1 && <div className="gallery-controls" aria-label="Фотографии анкеты">
+      <button type="button" aria-label="Предыдущее фото" disabled={index === 0} onClick={() => move(-1)}>‹</button>
+      <span aria-live="polite">{index + 1} / {total}</span>
+      <button type="button" aria-label="Следующее фото" disabled={index >= total - 1} onClick={() => move(1)}>›</button>
+    </div>}
   </div>;
 }

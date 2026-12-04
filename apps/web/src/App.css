@@ -66,3 +66,10 @@ button, .primary { border-color: #201921; }
 }
 .star-sticker::before { background: #dd850f; }
 .star-sticker::after { transform: scale(.88); background: linear-gradient(135deg, #fff194 12%, #ffcf46 52%, #ffac24 53%); }
+
+.gallery-consent { display: flex; align-items: flex-start; }
+.gallery-consent input { width: auto; margin: .25em .35em 0 0; }
+.photo-gallery { position: absolute; inset: 0; touch-action: pan-y; }
+.gallery-controls { position: absolute; z-index: 2; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gallery-controls button, .gallery-controls span { background: #281c24; color: white; border-radius: 12px; padding: 5px 13px; }
+.gallery-controls button { font-size: 24px; line-height: 1.15; }
