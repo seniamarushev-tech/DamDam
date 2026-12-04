@@ -18,6 +18,7 @@ export default function App() {
   const [adult, setAdult] = useState(false);
   const [tab, setTab] = useState('people');
   const [editing, setEditing] = useState(false);
+  const [skipped, setSkipped] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -36,7 +37,7 @@ export default function App() {
     try {
       const result = await api(action, fields);
       setData(result);
-      if (action === 'save' || action === 'delete') setEditing(false);
+      if (action === 'save' || action === 'delete') { setEditing(false); setSkipped([]); }
       if (action === 'star' && result.matches.some(({ id }) => id === fields.target)) setTab('matches');
     } catch (err) {
       setError(err.message);
@@ -45,8 +46,10 @@ export default function App() {
     }
   }
 
+  const person = data?.people.find((entry) => !entry.starred && !skipped.includes(entry.id));
+
   return <main className="shell">
-    <header className="brand"><span>DAM<br />DAM<span className="dot">.</span></span><small>18+</small></header>
+    <header className="brand"><span>dam<span className="dot">.</span>dam</span><small>18+</small></header>
     {error && <p role="alert" className="error">{error}</p>}
     {!telegram?.initData ? <section className="panel"><h1>Знакомства начинаются со звезды</h1>
       <a className="primary" href="https://t.me/damdam_appbot">Открыть в Telegram</a>
@@ -63,10 +66,10 @@ export default function App() {
         event.preventDefault();
         run('save', { ...Object.fromEntries(new FormData(event.currentTarget)), adult: adult || Boolean(data.profile) });
       }}>
-        <label>Имя<input name="name" required maxLength={40} defaultValue={data.profile?.name || telegram.initDataUnsafe?.user?.first_name} /></label>
+        <div className="identity"><Avatar key={data.identity.photo} profile={data.identity} /><strong>{data.identity.name}</strong></div>
         <label>Город<input name="city" required minLength={2} maxLength={60} placeholder="Москва" defaultValue={data.profile?.city} /></label>
         <label>О себе<textarea name="bio" maxLength={200} defaultValue={data.profile?.bio} /></label>
-        <button className="primary" disabled={busy || !data.canPublish}>Сохранить анкету</button>
+        <button className="primary" disabled={busy || !data.canPublish}>{editing ? 'Сохранить анкету' : 'Создать анкету'}</button>
         {editing && <button type="button" disabled={busy} onClick={() => setEditing(false)}>Отмена</button>}
       </form>
     </section> : <>
@@ -77,12 +80,14 @@ export default function App() {
       <section className="panel">
         <h1>{tab === 'people' ? data.profile.city : 'Взаимные звёзды'}</h1>
         {!data.canPublish && <p>Добавь имя пользователя в Telegram и открой Dam Dam заново.</p>}
-        {tab === 'people' ? (data.people.length ? data.people.map((person) => <article key={person.id}>
-          <h2>{person.name}</h2><p>{person.bio}</p>
-          <button className="primary" disabled={busy || Boolean(person.starred)} onClick={() => run('star', { target: person.id })}>
-            {person.starred ? '★ Звезда отправлена' : '☆ Поставить звезду'}
-          </button>
-        </article>) : <p>Пока в этом городе нет других анкет.</p>) :
+        {tab === 'people' ? (person ? <article className="dating-card" key={person.id}>
+          <Avatar profile={person} />
+          <div className="card-copy"><h2>{person.name}</h2><p>{person.city}</p>{person.bio && <p>{person.bio}</p>}</div>
+          <div className="card-actions">
+            <button type="button" disabled={busy} onClick={() => setSkipped([...skipped, person.id])}>Пропустить</button>
+            <button type="button" className="primary" disabled={busy} onClick={() => run('star', { target: person.id })}>★ Поставить звезду</button>
+          </div>
+        </article> : skipped.length ? <button onClick={() => setSkipped([])}>Посмотреть анкеты снова</button> : <p>Пока нет новых анкет в этом городе.</p>) :
           (data.matches.length ? data.matches.map((person) => <article key={person.id}>
             <h2>{person.name}</h2><a className="primary" href={'https://t.me/' + person.username}>Написать @{person.username}</a>
           </article>) : <p>Здесь появятся люди, с которыми у тебя взаимная звезда.</p>)}
@@ -95,4 +100,12 @@ export default function App() {
       </footer>
     </>}
   </main>;
+}
+
+function Avatar({ profile }) {
+  const [failed, setFailed] = useState(false);
+  return <div className="avatar">
+    {profile.photo && !failed ? <img src={profile.photo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      : <span aria-hidden="true">{profile.name?.trim().charAt(0).toUpperCase() || '★'}</span>}
+  </div>;
 }

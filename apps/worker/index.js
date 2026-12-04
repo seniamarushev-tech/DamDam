@@ -50,7 +50,10 @@ export default {
 export class DamDam {
   constructor(state) {
     this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT, username TEXT, city TEXT, city_key TEXT, bio TEXT, photo TEXT)');
+    if (!this.sql.exec('PRAGMA table_info(profiles)').toArray().some(({ name }) => name === 'photo')) {
+      this.sql.exec('ALTER TABLE profiles ADD COLUMN photo TEXT');
+    }
     this.sql.exec('CREATE TABLE IF NOT EXISTS stars (sender TEXT, recipient TEXT, PRIMARY KEY (sender, recipient))');
     this.sql.exec('CREATE INDEX IF NOT EXISTS profiles_city ON profiles(city_key)');
   }
@@ -60,17 +63,19 @@ export class DamDam {
     const id = String(user.id);
     const username = /^[A-Za-z0-9_]{5,32}$/.test(user.username || '') ? user.username : '';
     const action = data?.action;
+    const photo = typeof user.photo_url === 'string' && user.photo_url.startsWith('https://') ? user.photo_url : '';
+    const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim().slice(0, 40);
+    const identity = { name, photo };
     const find = (key) => this.sql.exec('SELECT * FROM profiles WHERE id = ?', key).toArray()[0];
     if (action === 'save') {
       const city = typeof data.city === 'string' ? data.city.trim().replace(/\s+/g, ' ') : '';
-      const name = typeof data.name === 'string' ? data.name.trim() : '';
       const bio = typeof data.bio === 'string' ? data.bio.trim() : '';
       if (!data.adult || !username || !name || name.length > 40 || city.length < 2 || city.length > 60 || bio.length > 200) {
         return json({ error: 'Проверь имя, город и подтверждение 18+. Для анкеты нужен Telegram-юзернейм.' }, 400);
       }
       this.sql.exec(
-        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio) VALUES (?, ?, ?, ?, ?, ?)',
-        id, name, username, city, city.toLocaleLowerCase('ru'), bio
+        'INSERT OR REPLACE INTO profiles (id, name, username, city, city_key, bio, photo) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, name, username, city, city.toLocaleLowerCase('ru'), bio, photo
       );
     } else if (action === 'star') {
       const me = find(id);
@@ -86,16 +91,18 @@ export class DamDam {
       return json({ error: 'Неизвестное действие.' }, 400);
     }
     const me = find(id);
-    if (!me) return json({ profile: null, canPublish: Boolean(username), people: [], matches: [] });
-    if (me.username !== username) this.sql.exec('UPDATE profiles SET username = ? WHERE id = ?', username, id);
+    if (!me) return json({ profile: null, identity, canPublish: Boolean(username), people: [], matches: [] });
+    if (me.username !== username || me.photo !== photo || me.name !== name) {
+      this.sql.exec('UPDATE profiles SET username = ?, photo = ?, name = ? WHERE id = ?', username, photo, name, id);
+    }
     const people = username ? this.sql.exec(
-      "SELECT p.id, p.name, p.city, p.bio, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
+      "SELECT p.id, p.name, p.city, p.bio, p.photo, EXISTS(SELECT 1 FROM stars WHERE sender = ? AND recipient = p.id) AS starred FROM profiles p WHERE p.city_key = ? AND p.id != ? AND p.username != '' ORDER BY starred, p.id LIMIT 50",
       id, me.city_key, id
     ).toArray() : [];
     const matches = username ? this.sql.exec(
       "SELECT p.id, p.name, p.username FROM profiles p JOIN stars outgoing ON outgoing.recipient = p.id AND outgoing.sender = ? JOIN stars incoming ON incoming.sender = p.id AND incoming.recipient = ? WHERE p.username != '' ORDER BY p.name",
       id, id
     ).toArray() : [];
-    return json({ profile: { name: me.name, city: me.city, bio: me.bio }, canPublish: Boolean(username), people, matches });
+    return json({ identity, profile: { name, city: me.city, bio: me.bio }, canPublish: Boolean(username), people, matches });
   }
 }
