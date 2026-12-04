@@ -24,7 +24,13 @@ bot.command('ping', (ctx) => ctx.reply('pong'));
 bot.catch((error, ctx) => console.error('Ошибка обработки', ctx.updateType, error.name));
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => bot.stop(signal));
-bot.launch().catch((error) => {
-  console.error('Не удалось запустить бота:', error.name);
+bot.launch({}, () => {
+  console.log('Telegram подтвердил подключение @' + bot.botInfo.username);
+}).catch((error) => {
+  const code = error.response?.error_code || error.cause?.code || error.code;
+  const detail = String(error.response?.description || error.message || error.name)
+    .split(token).join('[скрыто]')
+    .replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot[скрыто]');
+  console.error('Не удалось запустить бота:', code || '', detail);
   process.exitCode = 1;
 });
